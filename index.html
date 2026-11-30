@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Pinyon+Script&display=swap" rel="stylesheet">
 <title>Тренировки</title>
 <style>
 :root{--acc:#c4abc6;--bg:#000;--card:#111113;--br:#1f1f22;--mut:#8e8e93}
@@ -65,18 +65,32 @@ input[type=text],input[type=date],input[type=time],select,textarea{width:100%;fo
 #sheet{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:flex-end;z-index:30}#sheet.on{display:flex}
 .sbox{background:#1c1c1e;width:100%;max-height:92%;overflow-y:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .sbox h2{margin-top:0}.sbox .card{background:#2c2c2e}
+#cal{margin-bottom:6px;user-select:none;-webkit-user-select:none}
+.calh{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.arr{background:none;border:0;color:var(--acc);font-size:34px;width:48px;height:48px;font-family:"Cormorant Garamond",serif;padding:0}
+.mt{text-align:center}.mon{font-family:"Pinyon Script",cursive;font-size:46px;line-height:1.1;color:var(--acc);display:block}.yr{font-family:"Cormorant Garamond",serif;font-size:16px;color:var(--mut);letter-spacing:.2em}
+.wk,.cg{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+.wk div{font-family:"Cormorant Garamond",serif;font-weight:600;font-size:14px;color:var(--mut);padding:4px 0}
+.cd{height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:12px;position:relative}
+.cd .n{font-family:"Cormorant Garamond",serif;font-weight:600;font-size:21px;width:34px;height:34px;line-height:31px;border-radius:50%;border:2px solid transparent}
+.cd .n.done{border-color:var(--acc);background:rgba(196,171,198,.22)}
+.cd.today .n{color:var(--acc)}
+.cd.sel{background:#1c1c1e}
+.cd i{position:absolute;bottom:2px;width:4px;height:4px;border-radius:50%}.cd i.pd{background:var(--acc);opacity:.7}
+.dp{margin-top:8px}.dpt{font-family:"Cormorant Garamond",serif;font-size:24px;margin:10px 2px}
 </style></head><body>
 <div id="app"><div id="main"></div><nav id="nav"></nav></div>
 <div id="sheet"></div>
 <script>
 
-const SCHEMA=1;
+const SCHEMA=2;
 /*LOGIC_START*/
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const pad=n=>String(n).padStart(2,'0');
 const ds=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const todayStr=()=>ds(new Date());
 const dMs=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).getTime()};
+const wdOf=date=>(new Date(dMs(date)).getDay()+6)%7;
 const fmtDate=s=>s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4);
 const fmtShort=s=>s.slice(8,10)+'.'+s.slice(5,7);
 const fmtNum=n=>n==null||n===''||isNaN(n)?'':String(Math.round(n*100)/100).replace('.',',');
@@ -107,10 +121,14 @@ function periodStats(workouts,range,exMap){const ws=workouts.filter(w=>inRange(w
 function lastSetsFor(workouts,exId){const ws=workouts.slice().sort((a,b)=>b.startedAt-a.startedAt);for(const w of ws){const ss=w.sets.filter(s=>s.exerciseId===exId).sort((a,b)=>a.setNumber-b.setNumber);if(ss.length)return ss}return[]}
 function fmtDur(ms){const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),c=s%60;return pad(h)+':'+pad(m)+':'+pad(c)}
 function fmtDurShort(ms){const m=Math.round(ms/60000);if(m<60)return m+' мин';return Math.floor(m/60)+' ч '+pad(m%60)+' мин'}
+function baseIds(date,T){const wd=wdOf(date);return T.filter(t=>t.weekday===wd).map(t=>t.id)}
+function plannedIds(date,T,O){
+ let ids=baseIds(date,T).filter(id=>!O.some(o=>o.date===date&&o.templateId===id&&o.action==='skip'));
+ O.forEach(o=>{if(o.date===date&&o.action==='add'&&!ids.includes(o.templateId)&&T.some(t=>t.id===o.templateId))ids.push(o.templateId)});
+ return ids}
 /*LOGIC_END*/
 
 
-/* ===== storage ===== */
 const DBN='training-app',STO='kv';
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open(DBN,1);r.onupgradeneeded=()=>r.result.createObjectStore(STO);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 let _db=null;
@@ -120,15 +138,16 @@ function save(){const snap=JSON.stringify(S);_saveQ=_saveQ.then(async()=>{try{_d
 let _dt;const saveSoon=()=>{clearTimeout(_dt);_dt=setTimeout(save,300)};
 function freshState(){return{schemaVersion:SCHEMA,exercises:[],templates:[
  {id:uid(),name:'Верх А',weekday:0,items:[]},{id:uid(),name:'Низ А',weekday:1,items:[]},
- {id:uid(),name:'Верх Б',weekday:4,items:[]},{id:uid(),name:'Низ Б',weekday:5,items:[]}],workouts:[],measurements:[],active:null}}
-function migrate(s){if(!s||typeof s!=='object')return freshState();s.exercises=s.exercises||[];s.templates=s.templates||[];s.workouts=s.workouts||[];s.measurements=s.measurements||[];s.active=s.active||null;s.schemaVersion=SCHEMA;return s}
+ {id:uid(),name:'Верх Б',weekday:4,items:[]},{id:uid(),name:'Низ Б',weekday:5,items:[]}],workouts:[],measurements:[],overrides:[],active:null}}
+function migrate(s){if(!s||typeof s!=='object')return freshState();s.exercises=s.exercises||[];s.templates=s.templates||[];s.workouts=s.workouts||[];s.measurements=s.measurements||[];s.overrides=s.overrides||[];s.active=s.active||null;s.schemaVersion=SCHEMA;return s}
 let S=null;
 const exMap=()=>Object.fromEntries(S.exercises.map(e=>[e.id,e]));
 const exName=id=>{const e=S.exercises.find(x=>x.id===id);return e?e.name:'(удалено)'};
 const tplName=id=>{const t=S.templates.find(x=>x.id===id);return t?t.name:'Без шаблона'};
 const WDS=['ПН','ВТ','СР','ЧТ','ПТ','СБ','ВС'];
 const WDL=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
-const todayWd=()=>(new Date().getDay()+6)%7;
+const MEN=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const MG=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const $=s=>document.querySelector(s);
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -138,8 +157,8 @@ const I={
  meas:'<svg viewBox="0 0 24 24"><path d="M3 16 16 3l5 5L8 21z M7 12l2 2M10 9l2 2M13 6l2 2"/></svg>',
  prog:'<svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M7 15l4-4 3 3 5-6"/></svg>'};
 const TABS=[['workout','Тренировка'],['tpl','Шаблоны'],['meas','Замеры'],['prog','Прогресс']];
-let V={tab:'workout',page:null,prog:{kind:'month',from:'',to:'',sub:'tr',ex:null,showArch:false},m:null};
-/* ===== charts (render only) ===== */
+const _t=new Date();
+let V={tab:'workout',page:null,prog:{kind:'month',from:'',to:'',sub:'tr',ex:null,showArch:false},m:null,cal:{y:_t.getFullYear(),m:_t.getMonth(),sel:todayStr()},pv:null};
 function chartSVG(pts,unit){
  if(!pts.length)return'<div class="empty">Нет данных за период</div>';
  const W=320,H=160,pl=38,pr=12,pt=12,pb=26;
@@ -152,7 +171,6 @@ function chartSVG(pts,unit){
  const dots=pts.map((p,i)=>`<circle cx="${X(xs[i]).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="3.4" class="dt"/>`).join('');
  const lab=`<text x="${pl}" y="${H-7}" class="gt">${fmtShort(pts[0].date)}</text>`+(pts.length>1?`<text x="${W-pr}" y="${H-7}" class="gt" text-anchor="end">${fmtShort(pts[pts.length-1].date)}</text>`:'');
  return`<svg viewBox="0 0 ${W} ${H}" class="chart">${g}<polyline points="${pl_}" class="ln"/>${dots}${lab}</svg>`}
-/* ===== helpers ===== */
 const wLabel=(e,w)=>{if(w===''||w==null)return'';return (e&&e.weightType==='dumbbell_pair'?'по ':'')+fmtNum(w)+' кг'};
 function lastFor(exId){return lastSetsFor(S.workouts,exId)}
 function mkRows(exId,n,targetReps){
@@ -163,23 +181,41 @@ function mkRows(exId,n,targetReps){
 function sheet(html){const s=$('#sheet');s.innerHTML='<div class="sbox">'+html+'</div>';s.classList.add('on')}
 function closeSheet(){$('#sheet').classList.remove('on');$('#sheet').innerHTML=''}
 function alertBox(msg){alert(msg)}
-/* ===== views ===== */
+/* plan overrides */
+function planAdd(date,tid){S.overrides=S.overrides.filter(o=>!(o.date===date&&o.templateId===tid));if(!baseIds(date,S.templates).includes(tid))S.overrides.push({id:uid(),date,templateId:tid,action:'add'})}
+function planSkip(date,tid){S.overrides=S.overrides.filter(o=>!(o.date===date&&o.templateId===tid));if(baseIds(date,S.templates).includes(tid))S.overrides.push({id:uid(),date,templateId:tid,action:'skip'})}
+function plannedUndone(date){return plannedIds(date,S.templates,S.overrides).filter(id=>!S.workouts.some(w=>w.date===date&&w.templateId===id))}
+/* calendar */
+function calHTML(){
+ const c=V.cal,first=new Date(c.y,c.m,1),off=(first.getDay()+6)%7,dim=new Date(c.y,c.m+1,0).getDate(),today=todayStr();
+ const done=new Set(S.workouts.map(w=>w.date));
+ let h=`<div id="cal"><div class="calh"><button class="arr" data-act="cal-prev">‹</button><div class="mt" data-act="cal-today"><span class="mon">${MEN[c.m]}</span><span class="yr">${c.y}</span></div><button class="arr" data-act="cal-next">›</button></div><div class="wk">${WDS.map(x=>`<div>${x}</div>`).join('')}</div><div class="cg">`;
+ for(let i=0;i<off;i++)h+='<div></div>';
+ for(let d=1;d<=dim;d++){const date=c.y+'-'+pad(c.m+1)+'-'+pad(d);
+  const pl=date>=today&&plannedUndone(date).length>0;
+  h+=`<div class="cd${date===today?' today':''}${date===c.sel?' sel':''}" data-act="cal-sel" data-d="${date}"><span class="n${done.has(date)?' done':''}">${d}</span><i class="${pl?'pd':''}"></i></div>`}
+ return h+'</div></div>'}
+function dayPanel(){
+ const D=V.cal.sel,today=todayStr(),wd=wdOf(D);
+ let h=`<div class="dp"><div class="nm dpt">${+D.slice(8,10)} ${MG[+D.slice(5,7)-1]}, ${WDL[wd].toLowerCase()}</div>`;
+ const em=exMap(),done=S.workouts.filter(w=>w.date===D).sort((a,b)=>a.startedAt-b.startedAt),pl=plannedUndone(D);
+ done.forEach(w=>{h+=`<div class="card" data-act="hist-open" data-id="${w.id}" data-from="cal"><div class="row"><div class="grow"><div class="nm">✓ ${esc(tplName(w.templateId))}</div><div class="muted">${fmtDurShort(durationMs(w,0))} · ${w.sets.length} подх. · объем ${fmtNum(workoutVol(w,em))} кг</div></div><div class="muted">›</div></div></div>`});
+ pl.forEach(id=>{const t=S.templates.find(x=>x.id===id);if(!t)return;
+  h+=`<div class="card hl"><div class="nm">${esc(t.name)}</div><div class="muted">${D<today?'Не выполнено':'Запланировано'} · ${t.items.length} упр.</div><div class="row2">${D<=today?`<button class="btn sm" data-act="start" data-id="${t.id}" data-date="${D}">${D<today?'Записать':'Начать'}</button>`:''}<button class="btn sm ghost" data-act="pv-open" data-mode="move" data-id="${t.id}" data-d="${D}">Перенести</button><button class="btn sm danger" data-act="pv-open" data-mode="remove" data-id="${t.id}" data-d="${D}">Убрать</button></div></div>`});
+ if(!done.length&&!pl.length)h+='<div class="muted pad">Тренировок нет.</div>';
+ h+='<div class="row2">';
+ if(D>=today)h+=`<button class="btn ghost" data-act="pv-open" data-mode="add" data-d="${D}">+ Запланировать</button>`;
+ if(D<=today)h+=`<button class="btn ghost" data-act="rec">${D<today?'Записать тренировку':'Начать другую'}</button>`;
+ return h+'</div></div>'}
 function viewWorkout(){
- const a=S.active;let h='<h1>Тренировка</h1>';
- if(a){h+=`<div class="card hl"><div class="muted">Тренировка идет</div><div class="big">${esc(tplName(a.templateId))}</div><div class="timer" id="tmr2">${fmtDur(durationMs(a,Date.now()))}</div><button class="btn big" data-act="open-active">Продолжить</button></div>`}
- else{
-  const tw=todayWd(),tt=S.templates.filter(t=>t.weekday===tw);
-  h+=`<div class="muted sec">Сегодня, ${WDL[tw].toLowerCase()}</div>`;
-  if(tt.length)tt.forEach(t=>{h+=`<div class="card hl"><div class="big">${esc(t.name)}</div><div class="muted">${t.items.length} упр.</div><button class="btn big" data-act="start" data-id="${t.id}">Начать тренировку</button></div>`});
-  else h+='<div class="card"><div class="muted">На сегодня шаблон не назначен. Привязать шаблон к дню недели можно в разделе «Шаблоны».</div></div>';
-  const rest=S.templates.filter(t=>t.weekday!==tw);
-  if(rest.length){h+='<div class="muted sec">Другие шаблоны</div>';rest.forEach(t=>{h+=`<div class="card row"><div class="grow"><div class="nm">${esc(t.name)}</div><div class="muted">${t.weekday!=null?WDS[t.weekday]+' · ':''}${t.items.length} упр.</div></div><button class="btn sm" data-act="start" data-id="${t.id}">Начать</button></div>`})}
-  h+='<button class="btn ghost wide" data-act="start" data-id="">Пустая тренировка</button>'}
+ const a=S.active;let h='';
+ if(a){h+=`<div class="card hl"><div class="muted">Тренировка идет${a.retro?' · запись за '+fmtDate(a.date):''}</div><div class="big">${esc(tplName(a.templateId))}</div>${a.retro?'':`<div class="timer" id="tmr2">${fmtDur(durationMs(a,Date.now()))}</div>`}<button class="btn big" data-act="open-active">Продолжить</button></div>`}
+ h+=calHTML()+dayPanel();
  h+='<div class="row2"><button class="btn ghost" data-act="history">История</button><button class="btn ghost" data-act="data">Данные</button></div>';
  return h}
 function viewTpl(){
  let h='<h1>Шаблоны</h1><button class="btn wide" data-act="tpl-new">+ Новый шаблон</button>';
- S.templates.forEach(t=>{h+=`<div class="card"><div class="row"><div class="grow"><div class="nm">${esc(t.name)}</div><div class="muted">${t.weekday!=null?WDL[t.weekday]:'Без привязки к дню'} · ${t.items.length} упр.</div></div></div>
+ S.templates.forEach(t=>{h+=`<div class="card"><div class="row"><div class="grow"><div class="nm">${esc(t.name)}</div><div class="muted">${t.weekday!=null?'Каждую неделю: '+WDL[t.weekday].toLowerCase():'Без привязки к дню'} · ${t.items.length} упр.</div></div></div>
  <div class="row2"><button class="btn sm ghost" data-act="tpl-edit" data-id="${t.id}">Править</button><button class="btn sm ghost" data-act="tpl-dup" data-id="${t.id}">Копия</button><button class="btn sm danger" data-act="tpl-del" data-id="${t.id}">Удалить</button></div></div>`});
  h+='<h2>Упражнения</h2><button class="btn wide" data-act="ex-new">+ Новое упражнение</button>';
  const act=S.exercises.filter(e=>!e.archived),arc=S.exercises.filter(e=>e.archived);
@@ -188,6 +224,7 @@ function viewTpl(){
  if(arc.length){h+=`<button class="btn ghost wide" data-act="tog-arch">${V.prog.showArch?'Скрыть архив':'Архив ('+arc.length+')'}</button>`;
   if(V.prog.showArch)arc.forEach(e=>{h+=`<div class="card row dim"><div class="grow"><div class="nm">${esc(e.name)}</div></div><button class="btn sm ghost" data-act="ex-unarch" data-id="${e.id}">Вернуть</button></div>`})}
  return h}
+const mForm=r=>({date:r.date,weight:fmtNum(r.weight),chest:fmtNum(r.chest),waist:fmtNum(r.waist),hips:fmtNum(r.hips)});
 function viewMeas(){
  if(!V.m){const ex=S.measurements.find(m=>m.date===todayStr());V.m=ex?mForm(ex):mForm({date:todayStr()})}
  const m=V.m;
@@ -199,11 +236,10 @@ function viewMeas(){
  list.forEach(r=>{const parts=[['weight','вес','кг'],['chest','грудь','см'],['waist','талия','см'],['hips','бедра','см']].filter(x=>r[x[0]]!=null).map(x=>`${x[1]} ${fmtNum(r[x[0]])} ${x[2]}`).join(' · ');
   h+=`<div class="card row"><div class="grow" data-act="m-edit" data-id="${r.date}"><div class="nm">${fmtDate(r.date)}</div><div class="muted">${parts||'—'}</div></div><button class="btn sm danger" data-act="m-del" data-id="${r.date}">✕</button></div>`});
  return h}
-const mForm=r=>({date:r.date,weight:fmtNum(r.weight),chest:fmtNum(r.chest),waist:fmtNum(r.waist),hips:fmtNum(r.hips)});
 function viewProg(){
  const P=V.prog,range=periodRange(P.kind,P.from,P.to,todayStr()),em=exMap();
  let h='<h1>Прогресс</h1><div class="chips">';
- [['week','Неделя'],['month','Месяц'],['q','3 месяца'],['all','Все'],['custom','Даты']].forEach(([k,l])=>{const kk=k==='q'?'quarter':k;h+=`<div class="chip ${P.kind===kk?'on':''}" data-act="period" data-k="${kk}">${l}</div>`});
+ [['week','Неделя'],['month','Месяц'],['quarter','3 месяца'],['all','Все'],['custom','Даты']].forEach(([k,l])=>{h+=`<div class="chip ${P.kind===k?'on':''}" data-act="period" data-k="${k}">${l}</div>`});
  h+='</div>';
  if(P.kind==='custom')h+=`<div class="row2"><input type="date" data-ch="pfrom" value="${P.from}"><input type="date" data-ch="pto" value="${P.to}"></div>`;
  h+=`<div class="seg"><div class="${P.sub==='tr'?'on':''}" data-act="sub" data-k="tr">Тренировки</div><div class="${P.sub==='ms'?'on':''}" data-act="sub" data-k="ms">Замеры</div></div>`;
@@ -227,12 +263,12 @@ function viewProg(){
    const pts=measureSeries(S.measurements,k,range).map(p=>({date:p.date,y:p.y})),fl=firstLast(pts);
    h+=`<div class="card"><div class="nm">${l}, ${u}</div>${chartSVG(pts)}${fl?`<div class="muted">${fmtDate(fl.first.date)}: ${fmtNum(fl.first.y)} → ${fmtDate(fl.last.date)}: ${fmtNum(fl.last.y)} · <b class="acc">${fl.diff>0?'+':''}${fmtNum(fl.diff)} ${u}</b></div>`:''}</div>`})}
  return h}
-/* active workout page */
 function pageActive(){
  const a=S.active,em=exMap(),it=a.items[a.cur];
  const paused=(a.pauses||[]).some(p=>p.to==null);
- let h=`<div class="atop"><button class="btn sm ghost" data-act="minimize">Свернуть</button><div class="timer" id="tmr">${fmtDur(durationMs(a,Date.now()))}</div><button class="btn sm ${paused?'':'ghost'}" data-act="pause">${paused?'Продолжить':'Пауза'}</button></div>`;
- if(!it){h+=`<div class="pad center"><h1>${esc(tplName(a.templateId))}</h1><div class="muted">В тренировке пока нет упражнений.</div><button class="btn big wide" data-act="addex">+ Добавить упражнение</button></div>`}
+ let h=a.retro?`<div class="atop"><button class="btn sm ghost" data-act="minimize">Свернуть</button><div class="nm">Запись за ${fmtDate(a.date)}</div><div></div></div>`
+ :`<div class="atop"><button class="btn sm ghost" data-act="minimize">Свернуть</button><div class="timer" id="tmr">${fmtDur(durationMs(a,Date.now()))}</div><button class="btn sm ${paused?'':'ghost'}" data-act="pause">${paused?'Продолжить':'Пауза'}</button></div>`;
+ if(!it){h+=`<div class="pad center"><h1>${esc(tplName(a.templateId))}</h1><div class="muted">В тренировке пока нет упражнений.</div><button class="btn big wide" data-act="addex">+ Добавить упражнение</button><button class="btn ghost wide" data-act="finish">Завершить тренировку</button></div>`}
  else{
   const ex=em[it.exerciseId];
   h+=`<div class="muted center">Упражнение ${a.cur+1} из ${a.items.length}</div><h1 class="center">${esc(exName(it.exerciseId))}</h1><div class="muted center">${WTYPES[ex?ex.weightType:'machine']}${it.targetReps!=null?' · цель '+it.rows.length+'×'+it.targetReps:''}</div>`;
@@ -262,14 +298,13 @@ function pageHist(){
  h+='<button class="btn danger wide" data-act="hist-del">Удалить тренировку</button>';
  return h}
 function pageTpl(){
- const d=V.page.draft,em=exMap();
+ const d=V.page.draft;
  let h=`<div class="atop"><button class="btn sm ghost" data-act="back">← Назад</button><div class="nm">${V.page.isNew?'Новый шаблон':'Шаблон'}</div><button class="btn sm" data-act="tpl-save">Сохранить</button></div>`;
- h+=`<div class="card"><label>Название</label><input type="text" data-in="t_name" value="${esc(d.name)}" placeholder="Например: Верх А"><label>День недели (привязка к расписанию)</label><select data-ch="t_wd"><option value="">Без привязки</option>${WDL.map((n,i)=>`<option value="${i}" ${d.weekday===i?'selected':''}>${n}</option>`).join('')}</select></div><h2>Упражнения</h2>`;
+ h+=`<div class="card"><label>Название</label><input type="text" data-in="t_name" value="${esc(d.name)}" placeholder="Например: Верх А"><label>День недели (каждую неделю)</label><select data-ch="t_wd"><option value="">Без привязки</option>${WDL.map((n,i)=>`<option value="${i}" ${d.weekday===i?'selected':''}>${n}</option>`).join('')}</select></div><h2>Упражнения</h2>`;
  if(!d.items.length)h+='<div class="muted pad">Добавьте упражнения в шаблон.</div>';
  d.items.forEach((it,i)=>{h+=`<div class="card"><div class="row"><div class="grow nm">${i+1}. ${esc(exName(it.exerciseId))}</div><button class="btn sm ghost" data-act="t-up" data-i="${i}" ${i===0?'disabled':''}>↑</button><button class="btn sm ghost" data-act="t-dn" data-i="${i}" ${i===d.items.length-1?'disabled':''}>↓</button><button class="btn sm danger" data-act="t-rm" data-i="${i}">✕</button></div><div class="row2"><div><label>Подходов</label><input type="text" inputmode="numeric" data-in="t_sets" data-i="${i}" value="${it.sets}"></div><div><label>Повторений (цель)</label><input type="text" inputmode="numeric" data-in="t_reps" data-i="${i}" value="${it.targetReps==null?'':it.targetReps}" placeholder="необяз."></div></div></div>`});
  h+='<button class="btn wide" data-act="t-add">+ Добавить упражнение</button>';
  return h}
-/* ===== render ===== */
 function render(){
  const root=$('#main'),prev=root.scrollTop;let h,navOn=true;
  const p=V.page;
@@ -277,11 +312,8 @@ function render(){
  else h=V.tab==='workout'?viewWorkout():V.tab==='tpl'?viewTpl():V.tab==='meas'?viewMeas():viewProg();
  root.innerHTML=h;
  $('#nav').style.display=navOn?'flex':'none';
- $('#nav').innerHTML=TABS.map(([k,l])=>`<div class="nt ${V.tab===k?'on':''}" data-act="tab" data-k="${k}">${I[k==='workout'?'workout':k]}<span>${l}</span></div>`).join('');
+ $('#nav').innerHTML=TABS.map(([k,l])=>`<div class="nt ${V.tab===k?'on':''}" data-act="tab" data-k="${k}">${I[k]}<span>${l}</span></div>`).join('');
  root.scrollTop=prev}
-/* ===== actions ===== */
-function ensureEx(){const e=S.exercises.find(x=>x.id===S.active.items[S.active.cur]?.exerciseId);return e}
-function doneSets(a){const sets=[];a.items.forEach(it=>{const ex=S.exercises.find(e=>e.id===it.exerciseId);let n=0;it.rows.forEach(r=>{if(!r.done)return;n++;sets.push({exerciseId:it.exerciseId,setNumber:n,weight:parseNum(r.w)||0,reps:parseIntStrict(r.r)||0,completedAt:r.at||Date.now(),multiplier:ex?ex.multiplier:1})})});return sets}
 function exerciseSheet(id,cb){
  const e=id?S.exercises.find(x=>x.id===id):{name:'',weightType:'dumbbell_pair',multiplier:2,barWeight:20};
  V.exCb=cb;V.exId=id;
@@ -289,14 +321,56 @@ function exerciseSheet(id,cb){
 function pickSheet(cb){
  V.pickCb=cb;const list=S.exercises.filter(e=>!e.archived);
  sheet(`<h2>Выберите упражнение</h2>${list.map(e=>`<div class="card row" data-act="pick" data-id="${e.id}"><div class="grow"><div class="nm">${esc(e.name)}</div><div class="muted">${WTYPES[e.weightType]}</div></div></div>`).join('')||'<div class="muted pad">Список пуст.</div>'}<div class="row2"><button class="btn ghost" data-act="close">Отмена</button><button class="btn" data-act="pick-new">+ Новое</button></div>`)}
+function pvSheet(){
+ const p=V.pv,d=p.date,wd=wdOf(d),t=S.templates.find(x=>x.id===p.tid);
+ const titles={add:'Запланировать тренировку',move:'Перенести «'+(t?esc(t.name):'')+'»',remove:'Убрать «'+(t?esc(t.name):'')+'»'};
+ let h=`<h2>${titles[p.mode]}</h2><div class="muted">${fmtDate(d)}, ${WDL[wd].toLowerCase()}</div>`;
+ if(p.mode==='add')h+=`<label>Шаблон</label><select data-ch="pv_tid">${S.templates.map(x=>`<option value="${x.id}" ${x.id===p.tid?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`;
+ h+=`<div class="chips" style="margin-top:14px"><div class="chip ${p.scope==='once'?'on':''}" data-act="pv-scope" data-k="once">Только этот день</div><div class="chip ${p.scope==='week'?'on':''}" data-act="pv-scope" data-k="week">Каждую неделю</div></div>`;
+ if(p.mode==='add'){
+  if(p.scope==='week'){const tt=S.templates.find(x=>x.id===p.tid);h+=`<div class="muted">Шаблон будет каждую неделю в день: ${WDL[wd].toLowerCase()}.${tt&&tt.weekday!=null&&tt.weekday!==wd?' Прежняя привязка ('+WDS[tt.weekday]+') заменится.':''}</div>`}
+  else h+='<div class="muted">Тренировка появится только в этот день, привязка шаблона не изменится.</div>'}
+ else if(p.mode==='move'){
+  if(p.scope==='once')h+=`<label>Новая дата</label><input type="date" data-ch="pv_date" value="${p.nd}"><div class="muted">Только этот раз: в исходный день тренировки не будет, привязка шаблона не изменится.</div>`;
+  else h+=`<label>Новый день недели</label><select data-ch="pv_wd">${WDL.map((n,i)=>`<option value="${i}" ${p.nwd===i?'selected':''}>${n}</option>`).join('')}</select><div class="muted">Шаблон будет проходить в этот день каждую неделю.</div>`}
+ else h+=p.scope==='once'?'<div class="muted">Тренировка пропускается только в этот день.</div>':'<div class="muted">Привязка к дню недели снимется. Сам шаблон останется.</div>';
+ h+=`<div class="row2"><button class="btn ghost" data-act="close">Отмена</button><button class="btn" data-act="pv-ok">Готово</button></div>`;
+ sheet(h)}
+function leaveHist(){const f=V.page&&V.page.from;V.page=f==='cal'?null:{type:'history'};render()}
+function markDone(it,r){const ex=S.exercises.find(e=>e.id===it.exerciseId);const w=parseNum(r.w),n=parseIntStrict(r.r);
+ if(Number.isNaN(w)||(w!=null&&w<0)){alertBox('Вес указан неверно');return false}
+ if(n==null||Number.isNaN(n)){alertBox('Укажите число повторений (целое, не отрицательное)');return false}
+ if(w==null&&!(ex&&ex.weightType==='bodyweight')){alertBox('Укажите вес');return false}
+ r.done=true;r.at=Date.now();return true}
+function doneSets(a){const sets=[];a.items.forEach(it=>{const ex=S.exercises.find(e=>e.id===it.exerciseId);let n=0;it.rows.forEach(r=>{if(!r.done)return;n++;sets.push({exerciseId:it.exerciseId,setNumber:n,weight:parseNum(r.w)||0,reps:parseIntStrict(r.r)||0,completedAt:r.at||Date.now(),multiplier:ex?ex.multiplier:1})})});return sets}
+const hm=ms=>{const d=new Date(ms);return pad(d.getHours())+':'+pad(d.getMinutes())};
 const ACT={
  tab(el){V.tab=el.dataset.k;V.page=null;if(V.tab==='meas')V.m=null;render()},
  close(){closeSheet()},
  back(){V.page=null;render()},
- start(el){const id=el.dataset.id;const t=id?S.templates.find(x=>x.id===id):null;
+ 'cal-prev'(){const c=V.cal;c.m--;if(c.m<0){c.m=11;c.y--}render()},
+ 'cal-next'(){const c=V.cal;c.m++;if(c.m>11){c.m=0;c.y++}render()},
+ 'cal-today'(){const n=new Date();V.cal={y:n.getFullYear(),m:n.getMonth(),sel:todayStr()};render()},
+ 'cal-sel'(el){V.cal.sel=el.dataset.d;render()},
+ start(el){
+  if(S.active){alertBox('Сначала завершите текущую тренировку');return}
+  closeSheet();
+  const id=el.dataset.id,date=el.dataset.date||todayStr(),t=id?S.templates.find(x=>x.id===id):null;
   const items=t?t.items.filter(i=>S.exercises.some(e=>e.id===i.exerciseId)).map(i=>({exerciseId:i.exerciseId,targetReps:i.targetReps,rows:mkRows(i.exerciseId,i.sets,i.targetReps)})):[];
-  S.active={id:uid(),date:todayStr(),templateId:t?t.id:null,startedAt:Date.now(),endedAt:null,pauses:[],items,cur:0,note:''};
+  const retro=date<todayStr(),n=new Date(),[y,mo,dd]=date.split('-').map(Number);
+  const st=retro?new Date(y,mo-1,dd,n.getHours(),n.getMinutes()).getTime():Date.now();
+  S.active={id:uid(),date,templateId:t?t.id:null,startedAt:st,endedAt:null,pauses:[],items,cur:0,note:'',retro};
   save();V.page={type:'active'};render()},
+ rec(){const D=V.cal.sel;sheet(`<h2>${D<todayStr()?'Записать тренировку':'Начать тренировку'}</h2><div class="muted">${fmtDate(D)}</div>${S.templates.map(t=>`<div class="card row" data-act="start" data-id="${t.id}" data-date="${D}"><div class="grow"><div class="nm">${esc(t.name)}</div><div class="muted">${t.items.length} упр.</div></div></div>`).join('')}<div class="card row" data-act="start" data-id="" data-date="${D}"><div class="grow"><div class="nm">Пустая тренировка</div></div></div><button class="btn ghost wide" data-act="close">Отмена</button>`)},
+ 'pv-open'(el){const date=el.dataset.d,mode=el.dataset.mode;
+  if(mode==='add'&&!S.templates.length){alertBox('Сначала создайте шаблон');return}
+  V.pv={mode,date,tid:el.dataset.id||S.templates[0].id,scope:'once',nd:date,nwd:wdOf(date)};pvSheet()},
+ 'pv-scope'(el){V.pv.scope=el.dataset.k;pvSheet()},
+ 'pv-ok'(){const p=V.pv,t=S.templates.find(x=>x.id===p.tid);if(!t)return;
+  if(p.mode==='add'){if(p.scope==='week')t.weekday=wdOf(p.date);else planAdd(p.date,t.id)}
+  else if(p.mode==='move'){if(p.scope==='once'){if(!p.nd){alertBox('Укажите дату');return}planSkip(p.date,t.id);planAdd(p.nd,t.id);if(p.nd!==p.date){const[y,m]=p.nd.split('-').map(Number);V.cal.y=y;V.cal.m=m-1;V.cal.sel=p.nd}}else t.weekday=p.nwd}
+  else{if(p.scope==='once')planSkip(p.date,t.id);else t.weekday=null}
+  save();closeSheet();render()},
  'open-active'(){V.page={type:'active'};render()},
  minimize(){V.page=null;render()},
  pause(){const a=S.active,o=a.pauses.find(p=>p.to==null);if(o)o.to=Date.now();else a.pauses.push({from:Date.now(),to:null});save();render()},
@@ -309,37 +383,42 @@ const ACT={
  aprev(){if(S.active.cur>0){S.active.cur--;save();render()}},
  anext(){const a=S.active;if(a.cur<a.items.length-1){a.cur++;save();render()}else ACT.finish()},
  addex(){pickSheet(id=>{const a=S.active;a.items.push({exerciseId:id,targetReps:null,rows:mkRows(id,3,null)});a.cur=a.items.length-1;save();closeSheet();render()})},
- finish(){const a=S.active;const n=new Date();V.fdDef=ds(n);V.ftDef=pad(n.getHours())+':'+pad(n.getMinutes());
-  sheet(`<h2>Завершить тренировку</h2><div class="muted">Начало: ${fmtDate(a.date)} ${new Date(a.startedAt).toTimeString().slice(0,5)}</div><div class="row2"><div><label>Дата окончания</label><input type="date" id="fd" value="${ds(n)}"></div><div><label>Время окончания</label><input type="time" id="ft" value="${pad(n.getHours())}:${pad(n.getMinutes())}"></div></div><label>Заметка (необязательно)</label><textarea id="fnote" rows="2">${esc(a.note||'')}</textarea><div class="row2"><button class="btn ghost" data-act="close">Отмена</button><button class="btn" data-act="finish-ok">Сохранить</button></div><button class="btn danger wide" data-act="discard">Отменить тренировку без сохранения</button>`)},
+ finish(){const a=S.active,n=new Date();
+  V.fsDef=hm(a.startedAt);
+  if(a.retro){V.fdDef=a.date;V.ftDef=hm(a.startedAt)}else{V.fdDef=ds(n);V.ftDef=pad(n.getHours())+':'+pad(n.getMinutes())}
+  sheet(`<h2>Завершить тренировку</h2><div class="muted">${a.retro?'Запись за '+fmtDate(a.date)+'. Укажите время начала и окончания.':'Дата начала: '+fmtDate(a.date)}</div><label>Время начала</label><input type="time" id="fs" value="${V.fsDef}"><div class="row2"><div><label>Дата окончания</label><input type="date" id="fd" value="${V.fdDef}"></div><div><label>Время окончания</label><input type="time" id="ft" value="${V.ftDef}"></div></div><label>Заметка (необязательно)</label><textarea id="fnote" rows="2">${esc(a.note||'')}</textarea><div class="row2"><button class="btn ghost" data-act="close">Отмена</button><button class="btn" data-act="finish-ok">Сохранить</button></div><button class="btn danger wide" data-act="discard">Отменить тренировку без сохранения</button>`)},
  'finish-ok'(){const a=S.active,sets=doneSets(a);
-  const d=$('#fd').value,t=$('#ft').value;if(!d||!t){alertBox('Укажите дату и время окончания');return}
+  const d=$('#fd').value,t=$('#ft').value,st=$('#fs').value;if(!d||!t||!st){alertBox('Укажите время начала, дату и время окончания');return}
+  let start=a.startedAt;
+  if(st!==V.fsDef){const[y0,m0,d0]=a.date.split('-').map(Number),[sh,sm]=st.split(':').map(Number);start=new Date(y0,m0-1,d0,sh,sm).getTime()}
   const [y,mo,dd]=d.split('-').map(Number),[hh,mm]=t.split(':').map(Number);let end=new Date(y,mo-1,dd,hh,mm).getTime();
-  if(d===V.fdDef&&t===V.ftDef)end=Date.now();
-  if(end<a.startedAt&&a.startedAt-end<60000)end=a.startedAt;
-  if(end<a.startedAt){alertBox('Окончание не может быть раньше начала');return}
+  if(!a.retro&&d===V.fdDef&&t===V.ftDef)end=Date.now();
+  if(end<start&&start-end<60000)end=start;
+  if(end<start){alertBox('Окончание не может быть раньше начала');return}
   if(!sets.length&&!confirm('Нет выполненных подходов. Сохранить пустую тренировку?'))return;
   a.pauses.forEach(p=>{if(p.to==null||p.to>end)p.to=Math.max(p.from,end)});
-  const w={id:a.id,date:a.date,templateId:a.templateId,startedAt:a.startedAt,endedAt:end,pauses:a.pauses.filter(p=>p.to>p.from),sets,note:$('#fnote').value.trim()};
+  const w={id:a.id,date:a.date,templateId:a.templateId,startedAt:start,endedAt:end,pauses:a.pauses.filter(p=>p.to>p.from),sets,note:$('#fnote').value.trim()};
   S.workouts.push(w);S.active=null;save();
-  const em=exMap();sheet(`<h2>Тренировка завершена</h2><div class="grid2"><div class="card stat"><div class="muted">Длительность</div><div class="big">${fmtDurShort(durationMs(w,0))}</div></div><div class="card stat"><div class="muted">Подходов</div><div class="big">${sets.length}</div></div></div><div class="card stat"><div class="muted">Объем</div><div class="big">${fmtNum(workoutVol(w,em))} кг</div></div><button class="btn wide" data-act="summary-ok">Готово</button>`)},
- 'summary-ok'(){closeSheet();V.page=null;V.tab='workout';render()},
+  const em=exMap();sheet(`<h2>Тренировка завершена</h2><div class="grid2"><div class="card stat"><div class="muted">Длительность</div><div class="big">${fmtDurShort(durationMs(w,0))}</div></div><div class="card stat"><div class="muted">Подходов</div><div class="big">${sets.length}</div></div></div><div class="card stat"><div class="muted">Объем</div><div class="big">${fmtNum(workoutVol(w,em))} кг</div></div><button class="btn wide" data-act="summary-ok">Готово</button>`);
+  V.doneDate=w.date},
+ 'summary-ok'(){closeSheet();V.page=null;V.tab='workout';if(V.doneDate){const[y,m]=V.doneDate.split('-').map(Number);V.cal={y,m:m-1,sel:V.doneDate}}render()},
  discard(){if(confirm('Тренировка будет удалена без сохранения. Продолжить?')){S.active=null;save();closeSheet();V.page=null;render()}},
  history(){V.page={type:'history'};render()},
- 'hist-open'(el){const w=S.workouts.find(x=>x.id===el.dataset.id);if(!w)return;const hm=ms=>{const d=new Date(ms);return pad(d.getHours())+':'+pad(d.getMinutes())};
-  V.page={type:'hist',draft:clone(w),st:hm(w.startedAt),en:hm(w.endedAt)};render()},
- 'back-hist'(){V.page={type:'history'};render()},
+ 'hist-open'(el){const w=S.workouts.find(x=>x.id===el.dataset.id);if(!w)return;
+  V.page={type:'hist',from:el.dataset.from||'',draft:clone(w),st:hm(w.startedAt),en:hm(w.endedAt)};render()},
+ 'back-hist'(){leaveHist()},
  'h-delset'(el){V.page.draft.sets.splice(+el.dataset.i,1);render()},
  'hist-save'(){const d=V.page.draft;const [y,mo,dd]=d.date.split('-').map(Number);
   const [sh,sm]=V.page.st.split(':').map(Number),[eh,em_]=V.page.en.split(':').map(Number);
   const st=new Date(y,mo-1,dd,sh,sm).getTime();let en=new Date(y,mo-1,dd,eh,em_).getTime();if(en<=st)en+=86400000;
   for(const s of d.sets){if(!(s.weight>=0)||!Number.isInteger(s.reps)||s.reps<0){alertBox('Проверьте вес и повторения: числа не могут быть отрицательными, повторения целые');return}}
   const cnt={};d.sets.forEach(s=>{cnt[s.exerciseId]=(cnt[s.exerciseId]||0)+1;s.setNumber=cnt[s.exerciseId]});
-  d.startedAt=st;d.endedAt=en;const i=S.workouts.findIndex(x=>x.id===d.id);S.workouts[i]=d;save();V.page={type:'history'};render()},
- 'hist-del'(){if(confirm('Удалить эту тренировку?')){S.workouts=S.workouts.filter(x=>x.id!==V.page.draft.id);save();V.page={type:'history'};render()}},
+  d.startedAt=st;d.endedAt=en;const i=S.workouts.findIndex(x=>x.id===d.id);S.workouts[i]=d;save();leaveHist()},
+ 'hist-del'(){if(confirm('Удалить эту тренировку?')){S.workouts=S.workouts.filter(x=>x.id!==V.page.draft.id);save();leaveHist()}},
  'tpl-new'(){V.page={type:'tpl',isNew:true,draft:{id:uid(),name:'',weekday:null,items:[]}};render()},
  'tpl-edit'(el){const t=S.templates.find(x=>x.id===el.dataset.id);V.page={type:'tpl',isNew:false,draft:clone(t)};render()},
  'tpl-dup'(el){const t=clone(S.templates.find(x=>x.id===el.dataset.id));t.id=uid();t.name+=' (копия)';t.weekday=null;S.templates.push(t);save();render()},
- 'tpl-del'(el){if(confirm('Удалить шаблон? Прошлые тренировки сохранятся.')){S.templates=S.templates.filter(x=>x.id!==el.dataset.id);save();render()}},
+ 'tpl-del'(el){if(confirm('Удалить шаблон? Прошлые тренировки сохранятся.')){S.templates=S.templates.filter(x=>x.id!==el.dataset.id);S.overrides=S.overrides.filter(o=>o.templateId!==el.dataset.id);save();render()}},
  'tpl-save'(){const d=V.page.draft;if(!d.name.trim()){alertBox('Введите название шаблона');return}
   for(const it of d.items){if(!(it.sets>=1)){alertBox('Число подходов должно быть не меньше 1');return}}
   d.name=d.name.trim();const i=S.templates.findIndex(x=>x.id===d.id);if(i>=0)S.templates[i]=d;else S.templates.push(d);save();V.page=null;render()},
@@ -370,17 +449,12 @@ const ACT={
  'm-del'(el){if(confirm('Удалить замер за '+fmtDate(el.dataset.id)+'?')){S.measurements=S.measurements.filter(x=>x.date!==el.dataset.id);save();V.m=null;render()}},
  period(el){V.prog.kind=el.dataset.k;render()},
  sub(el){V.prog.sub=el.dataset.k;render()},
- data(){sheet(`<h2>Данные</h2><div class="muted">Экспорт сохраняет все упражнения, шаблоны, тренировки и замеры в один файл. Он защитит данные при очистке браузера или смене телефона.</div><button class="btn wide" data-act="export">Экспорт в файл</button><label class="btn ghost wide fl">Импорт из файла<input type="file" accept="application/json,.json" id="impf" hidden></label><button class="btn ghost wide" data-act="close">Закрыть</button>`);
+ data(){sheet(`<h2>Данные</h2><div class="muted">Экспорт сохраняет все упражнения, шаблоны, тренировки, замеры и изменения расписания в один файл. Он защитит данные при очистке браузера или смене телефона.</div><button class="btn wide" data-act="export">Экспорт в файл</button><label class="btn ghost wide fl">Импорт из файла<input type="file" accept="application/json,.json" id="impf" hidden></label><button class="btn ghost wide" data-act="close">Закрыть</button>`);
   $('#impf').onchange=doImport},
  async export(){const data=JSON.stringify(S,null,1),name='training-'+todayStr()+'.json';
   try{const f=new File([data],name,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}}catch(e){if(e&&e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 };
-function markDone(it,r){const ex=S.exercises.find(e=>e.id===it.exerciseId);const w=parseNum(r.w),n=parseIntStrict(r.r);
- if(Number.isNaN(w)||(w!=null&&w<0)){alertBox('Вес указан неверно');return false}
- if(n==null||Number.isNaN(n)){alertBox('Укажите число повторений (целое, не отрицательное)');return false}
- if(w==null&&!(ex&&ex.weightType==='bodyweight')){alertBox('Укажите вес');return false}
- r.done=true;r.at=Date.now();return true}
 function doImport(e){const f=e.target.files[0];if(!f)return;const rd=new FileReader();
  rd.onload=()=>{try{const d=JSON.parse(rd.result);if(!d||typeof d!=='object'||!Array.isArray(d.exercises)||!Array.isArray(d.workouts))throw 0;
   if(!confirm('Все текущие данные будут заменены данными из файла. Продолжить?'))return;
@@ -403,11 +477,17 @@ document.addEventListener('change',e=>{const t=e.target,k=t.dataset.ch;if(!k)ret
  else if(k==='pfrom'){V.prog.from=t.value;render()}else if(k==='pto'){V.prog.to=t.value;render()}
  else if(k==='pex'){V.prog.ex=t.value;render()}
  else if(k==='t_wd'){V.page.draft.weekday=t.value===''?null:+t.value}
+ else if(k==='pv_tid'){V.pv.tid=t.value;pvSheet()}
+ else if(k==='pv_date'){V.pv.nd=t.value}
+ else if(k==='pv_wd'){V.pv.nwd=+t.value}
  else if(k==='ext'){$('#exm').value=String(defMult(t.value));$('#exb-w').style.display=t.value==='barbell'?'block':'none'}});
-setInterval(()=>{const a=S&&S.active;if(!a)return;const x=durationMs(a,Date.now());const t=$('#tmr'),t2=$('#tmr2');if(t)t.textContent=fmtDur(x);if(t2)t2.textContent=fmtDur(x)},500);
-document.addEventListener('visibilitychange',()=>{if(S&&S.active&&!document.hidden){const t=$('#tmr');if(t)t.textContent=fmtDur(durationMs(S.active,Date.now()))}});
+let _tx=null;
+document.addEventListener('touchstart',e=>{const c=e.target.closest('#cal');_tx=c?e.touches[0].clientX:null},{passive:true});
+document.addEventListener('touchend',e=>{if(_tx==null)return;const dx=e.changedTouches[0].clientX-_tx;_tx=null;if(Math.abs(dx)>60)(dx<0?ACT['cal-next']:ACT['cal-prev'])()},{passive:true});
+setInterval(()=>{const a=S&&S.active;if(!a||a.retro)return;const x=durationMs(a,Date.now());const t=$('#tmr'),t2=$('#tmr2');if(t)t.textContent=fmtDur(x);if(t2)t2.textContent=fmtDur(x)},500);
+document.addEventListener('visibilitychange',()=>{if(S&&S.active&&!S.active.retro&&!document.hidden){const t=$('#tmr');if(t)t.textContent=fmtDur(durationMs(S.active,Date.now()))}});
 async function init(){
- let st=await dbGet();S=migrate(st);if(!st){save()}
+ let st=await dbGet();S=migrate(st);if(!st||st.schemaVersion!==SCHEMA){save()}
  if(S.active)V.page={type:'active'};
  render();
  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
