@@ -169,6 +169,7 @@ function freshState(){return{schemaVersion:SCHEMA,exercises:[],templates:[
  {id:uid(),name:'Верх Б',weekday:4,items:[]},{id:uid(),name:'Низ Б',weekday:5,items:[]}],workouts:[],measurements:[],overrides:[],active:null}}
 function migrate(s){if(!s||typeof s!=='object')return freshState();s.exercises=s.exercises||[];s.templates=s.templates||[];s.workouts=s.workouts||[];s.measurements=s.measurements||[];s.overrides=s.overrides||[];s.active=s.active||null;s.schemaVersion=SCHEMA;return s}
 let S=null;
+const byName=(a,b)=>String(a.name).localeCompare(String(b.name),'ru',{sensitivity:'base'});
 const exMap=()=>Object.fromEntries(S.exercises.map(e=>[e.id,e]));
 const exName=id=>{const e=S.exercises.find(x=>x.id===id);return e?e.name:'(удалено)'};
 const tplName=id=>{const t=S.templates.find(x=>x.id===id);return t?t.name:'Без шаблона'};
@@ -243,7 +244,7 @@ function viewTpl(){
  S.templates.forEach(t=>{h+=`<div class="card"><div class="row"><div class="grow"><div class="nm">${esc(t.name)}</div><div class="muted">${t.weekday!=null?'Каждую неделю: '+WDL[t.weekday].toLowerCase():'Без привязки к дню'} · ${t.items.length} упр.</div></div></div>
  <div class="row2"><button class="btn sm ghost" data-act="tpl-edit" data-id="${t.id}">Править</button><button class="btn sm ghost" data-act="tpl-dup" data-id="${t.id}">Копия</button><button class="btn sm danger" data-act="tpl-del" data-id="${t.id}">Удалить</button></div></div>`});
  h+='<h2>Упражнения</h2><button class="btn wide keep" data-act="ex-new">+ Новое упражнение</button>';
- const act=S.exercises.filter(e=>!e.archived),arc=S.exercises.filter(e=>e.archived);
+ const act=S.exercises.filter(e=>!e.archived).sort(byName),arc=S.exercises.filter(e=>e.archived).sort(byName);
  if(!act.length)h+='<div class="muted pad">Упражнений пока нет. Создайте первое.</div>';
  act.forEach(e=>{h+=`<div class="card row"><div class="grow"><div class="nm">${esc(e.name)}</div><div class="muted">${WTYPES[e.weightType]}${e.multiplier!==1?' · ×'+e.multiplier:''}</div></div><button class="btn sm ghost" data-act="ex-edit" data-id="${e.id}">Править</button></div>`});
  if(arc.length){h+=`<button class="btn ghost wide" data-act="tog-arch">${V.prog.showArch?'Скрыть архив':'Архив ('+arc.length+')'}</button>`;
@@ -271,7 +272,7 @@ function viewProg(){
  if(P.sub==='tr'){
   const st=periodStats(S.workouts,range,em);
   h+=`<div class="grid2"><div class="card stat"><div class="muted">Тренировок</div><div class="big">${st.count}</div></div><div class="card stat"><div class="muted">Подходов</div><div class="big">${st.sets}</div></div><div class="card stat"><div class="muted">Средняя длительность</div><div class="big">${st.count?fmtDurShort(st.avg):'—'}</div></div><div class="card stat"><div class="muted">Суммарно</div><div class="big">${st.count?fmtDurShort(st.total):'—'}</div></div></div><div class="card stat"><div class="muted">Суммарный объем</div><div class="big">${fmtNum(st.vol)} кг</div></div>`;
-  const ids=[...new Set(S.workouts.filter(w=>inRange(w.date,range)).flatMap(w=>workSets(w).map(s=>s.exerciseId)))];
+  const ids=[...new Set(S.workouts.filter(w=>inRange(w.date,range)).flatMap(w=>workSets(w).map(s=>s.exerciseId)))].sort((x,y)=>exName(x).localeCompare(exName(y),'ru',{sensitivity:'base'}));
   if(!ids.length)h+='<div class="muted pad">За этот период нет записанных подходов.</div>';
   else{
    if(!ids.includes(P.ex))P.ex=ids[0];
@@ -359,7 +360,7 @@ function exerciseSheet(id,cb){
  V.exCb=cb;V.exId=id;
  sheet(`<h2>${id?'Упражнение':'Новое упражнение'}</h2><label>Название</label><input type="text" id="exn" value="${esc(e.name)}"><label>Тип веса</label><select id="ext" data-ch="ext">${Object.entries(WTYPES).map(([k,l])=>`<option value="${k}" ${e.weightType===k?'selected':''}>${l}</option>`).join('')}</select><label>Множитель (на сколько умножается вес в объеме)</label><select id="exm"><option value="1" ${e.multiplier===1?'selected':''}>1</option><option value="2" ${e.multiplier===2?'selected':''}>2</option></select><div id="exb-w" style="display:${e.weightType==='barbell'?'block':'none'}"><label>Вес грифа, кг (необязательно)</label><input type="text" inputmode="decimal" id="exb" value="${fmtNum(e.barWeight)}"></div><div class="row2">${id?`<button class="btn danger" data-act="ex-arch" data-id="${id}">В архив</button>`:''}<button class="btn ghost" data-act="close">Отмена</button><button class="btn" data-act="ex-save">Сохранить</button></div>`)}
 function pickSheet(cb){
- V.pickCb=cb;const list=S.exercises.filter(e=>!e.archived);
+ V.pickCb=cb;const list=S.exercises.filter(e=>!e.archived).sort(byName);
  sheet(`<h2>Выберите упражнение</h2>${list.map(e=>`<div class="card row" data-act="pick" data-id="${e.id}"><div class="grow"><div class="nm">${esc(e.name)}</div><div class="muted">${WTYPES[e.weightType]}</div></div></div>`).join('')||'<div class="muted pad">Список пуст.</div>'}<div class="row2"><button class="btn ghost" data-act="close">Отмена</button><button class="btn" data-act="pick-new">+ Новое</button></div>`)}
 function pvSheet(){
  const p=V.pv,d=p.date,wd=wdOf(d),t=S.templates.find(x=>x.id===p.tid);
