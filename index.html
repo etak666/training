@@ -528,6 +528,11 @@ document.addEventListener('change',e=>{const t=e.target,k=t.dataset.ch;if(!k)ret
  else if(k==='pv_date'){V.pv.nd=t.value}
  else if(k==='pv_wd'){V.pv.nwd=+t.value}
  else if(k==='ext'){$('#exm').value=String(defMult(t.value));$('#exb-w').style.display=t.value==='barbell'?'block':'none'}});
+let _ts=null;
+document.addEventListener('touchstart',e=>{const el=e.target.closest&&e.target.closest('#sheet [data-act]');_ts=el?{el,x:e.touches[0].clientX,y:e.touches[0].clientY}:null},{passive:true});
+document.addEventListener('touchend',e=>{if(!_ts)return;const q=_ts;_ts=null;const t=e.changedTouches[0];if(Math.abs(t.clientX-q.x)>10||Math.abs(t.clientY-q.y)>10)return;const el=q.el;if(el.disabled||!document.contains(el))return;e.preventDefault();const ae=document.activeElement;if(ae&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName))ae.blur();const f=ACT[el.dataset.act];if(f)f(el,e)},{passive:false});
+window.addEventListener('error',e=>{try{alert('Ошибка: '+(e.message||'неизвестная')+(e.lineno?' (строка '+e.lineno+')':''))}catch(_){}});
+window.addEventListener('unhandledrejection',e=>{try{alert('Ошибка: '+((e.reason&&e.reason.message)||e.reason))}catch(_){}});
 let _tx=null;
 document.addEventListener('touchstart',e=>{const c=e.target.closest('#cal');_tx=c?e.touches[0].clientX:null},{passive:true});
 document.addEventListener('touchend',e=>{if(_tx==null)return;const dx=e.changedTouches[0].clientX-_tx;_tx=null;if(Math.abs(dx)>60)(dx<0?ACT['cal-next']:ACT['cal-prev'])()},{passive:true});
