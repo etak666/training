@@ -89,6 +89,10 @@ input[type=text],input[type=date],input[type=time],select,textarea{width:100%;fo
 .cd.sel{background:#1c1c1e}
 .cd i{position:absolute;bottom:2px;width:4px;height:4px;border-radius:50%}.cd i.pd{background:var(--acc);opacity:.7}
 .dp{margin-top:8px}.dpt{font-size:26px;font-weight:600;margin:10px 2px}
+.r2s .btn{font-size:15px;padding:10px 4px;min-height:42px;white-space:nowrap;letter-spacing:0}
+.cd{height:40px}.cd .n{font-size:17px;width:28px;height:28px;line-height:25px}
+.mf{padding:8px 10px}.mf label{font-size:13px;margin:7px 0 3px}.mf input{font-size:16px;padding:6px 10px}.mf .btn{min-height:38px;font-size:16px;padding:8px 10px;margin:10px 0 2px}
+.stat .big{font-size:21px}.stat .muted{font-size:13px}.tbl table{font-size:14px}.tbl th{font-size:13px}
 </style></head><body>
 <div id="app"><div id="main"></div><nav id="nav"></nav></div>
 <div id="sheet"></div>
@@ -227,7 +231,7 @@ function dayPanel(){
  pl.forEach(id=>{const t=S.templates.find(x=>x.id===id);if(!t)return;
   h+=`<div class="card hl"><div class="nm">${esc(t.name)}</div><div class="muted">${D<today?'Не выполнено':'Запланировано'} · ${t.items.length} упр.</div><div class="row2">${D<=today?`<button class="btn sm" data-act="start" data-id="${t.id}" data-date="${D}">${D<today?'Записать':'Начать'}</button>`:''}<button class="btn sm ghost" data-act="pv-open" data-mode="move" data-id="${t.id}" data-d="${D}">Перенести</button><button class="btn sm danger" data-act="pv-open" data-mode="remove" data-id="${t.id}" data-d="${D}">Убрать</button></div></div>`});
  if(!done.length&&!pl.length)h+='<div class="muted pad">Тренировок нет.</div>';
- h+='<div class="row2">';
+ h+='<div class="row2 r2s">';
  if(D>=today)h+=`<button class="btn ghost" data-act="pv-open" data-mode="add" data-d="${D}">+ Запланировать</button>`;
  if(D<=today)h+=`<button class="btn ghost" data-act="rec">${D<today?'Записать тренировку':'Начать другую'}</button>`;
  return h+'</div></div>'}
@@ -235,7 +239,7 @@ function viewWorkout(){
  const a=S.active;let h='';
  if(a){h+=`<div class="card hl keep"><div class="muted">Тренировка идет${a.retro?' · запись за '+fmtDate(a.date):''}</div><div class="big">${esc(tplName(a.templateId))}</div>${a.retro?'':`<div class="timer" id="tmr2">${fmtDur(durationMs(a,Date.now()))}</div>`}<button class="btn big keep" data-act="open-active">Продолжить</button></div>`}
  h+=calHTML()+dayPanel();
- h+='<div class="row2"><button class="btn ghost" data-act="history">История</button><button class="btn ghost" data-act="data">Данные</button></div>';
+ h+='<div class="row2 r2s"><button class="btn ghost" data-act="history">История</button><button class="btn ghost" data-act="data">Данные</button></div>';
  return h}
 function viewTpl(){
  let h='<h1>Шаблоны</h1><button class="btn wide keep" data-act="tpl-new">+ Новый шаблон</button>';
@@ -252,7 +256,7 @@ const mForm=r=>({date:r.date,weight:fmtNum(r.weight),chest:fmtNum(r.chest),waist
 function viewMeas(){
  if(!V.m){const ex=S.measurements.find(m=>m.date===todayStr());V.m=ex?mForm(ex):mForm({date:todayStr()})}
  const m=V.m;
- let h='<h1>Замеры</h1><div class="card"><label>Дата</label><input type="date" data-ch="mdate" value="'+m.date+'">';
+ let h='<h1>Замеры</h1><div class="card mf"><label>Дата</label><input type="date" data-ch="mdate" value="'+m.date+'">';
  [['weight','Вес тела, кг'],['chest','Обхват груди, см'],['waist','Обхват талии, см'],['hips','Обхват бедер, см']].forEach(([k,l])=>{h+=`<label>${l}</label><input type="text" inputmode="decimal" placeholder="0,0" data-in="m_${k}" value="${esc(m[k])}">`});
  h+='<button class="btn wide" data-act="m-save">Сохранить замер</button></div><h2>Записи</h2>';
  const list=S.measurements.slice().sort((a,b)=>a.date<b.date?1:-1);
